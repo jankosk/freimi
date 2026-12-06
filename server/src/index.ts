@@ -1,19 +1,23 @@
-import { renderHtml } from "./render";
-import { initBrowser, screenshotHtml, closeBrowser } from "./screenshot";
-import { convertToBmp } from "./convert";
+import { config } from "./config";
+import type { FrameData } from "./frame-types";
+import { initRasterizer, svgToBmp } from "./raster";
+import { renderSvg } from "./render";
 import { fetchDepartures } from "./transit";
 import { fetchWeather } from "./weather";
-import { config } from "./config";
 
-await initBrowser();
-console.log("Browser ready");
+await initRasterizer();
+console.log("Renderer ready");
 
 const server = Bun.serve({
   port: config.port,
   async fetch(req) {
     const url = new URL(req.url);
 
-    if (url.pathname === "/frame") {
+    if (url.pathname !== "/frame") {
+      return new Response("Not found", { status: 404 });
+    }
+
+    try {
       const [transit, weather] = await Promise.all([
         fetchDepartures(),
         fetchWeather(),
@@ -26,29 +30,49 @@ const server = Bun.serve({
           ? batteryNum
           : undefined;
 
-      const html = renderHtml({ transit, weather, battery });
+      const data: FrameData = { transit, weather, battery };
 
-      if (url.searchParams.get("html") === "true") {
+      if (
+        url.searchParams.get("svg") === "true" ||
+        url.searchParams.get("html") === "true"
+      ) {
+        const svg = await renderSvg(data);
+
+        if (url.searchParams.get("svg") === "true") {
+          return new Response(svg, {
+            headers: { "Content-Type": "image/svg+xml" },
+          });
+        }
+
+        const html = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>freimi frame</title>
+<style>
+  html, body { margin: 0; background: white; }
+  svg { display: block; width: 800px; height: 480px; }
+</style>
+</head>
+<body>${svg}</body>
+</html>`;
         return new Response(html, {
           headers: { "Content-Type": "text/html" },
         });
       }
 
-      const png = await screenshotHtml(html);
-      const bmp = await convertToBmp(png);
+      const svg = await renderSvg(data);
+      const bmp = svgToBmp(svg, config.renderScale);
+      Bun.gc(true);
 
-      return new Response(new Uint8Array(bmp), {
+      return new Response(bmp as BodyInit, {
         headers: { "Content-Type": "image/bmp" },
       });
+    } catch (err) {
+      console.error("Frame render failed:", err);
+      return new Response("Frame render failed", { status: 500 });
     }
-
-    return new Response("Not found", { status: 404 });
   },
 });
 
 console.log(`Listening on http://localhost:${server.port}/frame`);
-
-process.on("SIGINT", async () => {
-  await closeBrowser();
-  process.exit(0);
-});

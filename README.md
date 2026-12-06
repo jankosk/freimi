@@ -9,7 +9,7 @@ The firmware wakes up, reads battery voltage, fetches a 1-bit BMP from the serve
 This project has two main components:
 
 - ESP32 device (repo root): connects to Wi-Fi, reads battery level, fetches image, drives e-paper panel
-- Bun server (`./server`): builds the dashboard image from HTML page and returns a 1-bit BMP at `/frame`
+- Bun server (`./server`): renders the dashboard SVG with Satori, rasterizes it with resvg, and returns a 1-bit BMP at `/frame`
 
 ```
       Weather + Transit APIs

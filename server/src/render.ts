@@ -15,14 +15,35 @@ import {
 } from "lucide-static";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { StopDepartures, VehicleMode } from "./transit";
-import type { Weather } from "./weather";
+import satori from "satori";
+import type { FrameData } from "./frame-types";
+import type { VehicleMode } from "./transit";
 import { timeFormatter } from "./utils";
 
-export interface FrameData {
-  transit?: StopDepartures;
-  weather?: Weather;
-  battery?: number;
+const WIDTH = 800;
+const HEIGHT = 480;
+
+type Style = Record<string, string | number>;
+
+interface VNode {
+  type: string;
+  props: {
+    style?: Style;
+    children?: VNode | VNode[] | string | (VNode | string)[];
+    src?: string;
+    width?: number;
+    height?: number;
+  };
+}
+
+type IconNode = VNode;
+
+function h(
+  type: string,
+  style: Style | undefined,
+  children?: VNode | VNode[] | string | (VNode | string)[],
+): VNode {
+  return { type, props: { style, children } };
 }
 
 function batteryIcon(level: number): string {
@@ -45,261 +66,331 @@ function vehicleIcon(mode: VehicleMode): string {
   }
 }
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
+const symbolDir = join(import.meta.dir, "..", "assets", "smartsymbol");
+const symbolCache = new Map<string, string>();
 
-function icon(svg: string, size = 20): string {
+function iconSvg(svg: string, size: number): string {
   return svg
     .replace(/width="\d+"/, `width="${size}"`)
     .replace(/height="\d+"/, `height="${size}"`)
-    .replace(/stroke-width="\d+"/, `stroke-width="2.5"`);
+    .replace(/stroke-width="\d+"/, `stroke-width="2.5"`)
+    .replace(/currentColor/g, "#000");
 }
 
-const symbolDir = join(import.meta.dir, "..", "assets", "smartsymbol");
-const symbolCache = new Map<number, string>();
+function dataUri(svg: string): string {
+  return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+}
 
-function smartSymbolIcon(code: number, size = 20): string {
-  let svg = symbolCache.get(code);
-  if (svg === undefined) {
+function icon(svg: string, size: number): IconNode {
+  return {
+    type: "img",
+    props: { src: dataUri(iconSvg(svg, size)), width: size, height: size },
+  };
+}
+
+function smartSymbolIcon(code: number, size: number): IconNode {
+  const key = `${code}:${size}`;
+  let uri = symbolCache.get(key);
+  if (uri === undefined) {
+    let svg: string;
     try {
       svg = readFileSync(join(symbolDir, `${code}.svg`), "utf8");
     } catch {
       svg = readFileSync(join(symbolDir, "7.svg"), "utf8");
     }
-    symbolCache.set(code, svg);
+    uri = dataUri(iconSvg(svg, size));
+    symbolCache.set(key, uri);
   }
-  return icon(svg, size);
+  return { type: "img", props: { src: uri, width: size, height: size } };
 }
 
-export function renderHtml(data: FrameData): string {
+const fontDir = join(import.meta.dir, "..", "assets", "fonts");
+const fonts = [
+  {
+    name: "Inter",
+    data: readFileSync(join(fontDir, "Inter-400.woff2")),
+    weight: 400 as const,
+    style: "normal" as const,
+  },
+  {
+    name: "Inter",
+    data: readFileSync(join(fontDir, "Inter-500.woff2")),
+    weight: 500 as const,
+    style: "normal" as const,
+  },
+  {
+    name: "Inter",
+    data: readFileSync(join(fontDir, "Inter-700.woff2")),
+    weight: 700 as const,
+    style: "normal" as const,
+  },
+];
+
+function transitRow(
+  headsign: string,
+  time: string,
+  iconNode: IconNode | null,
+): VNode {
+  const labelChildren: (VNode | string)[] = [];
+  if (iconNode) labelChildren.push(iconNode);
+  labelChildren.push(
+    h(
+      "span",
+      {
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap",
+      },
+      headsign,
+    ),
+  );
+
+  const rowChildren: VNode[] = [
+    h(
+      "div",
+      { display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0 },
+      labelChildren,
+    ),
+  ];
+  if (time) {
+    rowChildren.push(
+      h("span", { fontWeight: 700, flexShrink: 0, marginLeft: 8 }, time),
+    );
+  }
+
+  return h(
+    "div",
+    {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      padding: "8px 0",
+      borderBottom: "1px solid #000",
+      fontSize: 18,
+    },
+    rowChildren,
+  );
+}
+
+function buildFrame(data: FrameData): VNode {
   const transitRows = data.transit
-    ? data.transit.departures
-      .map((d) => {
-        const iconSvg = vehicleIcon(data.transit!.vehicleMode);
-        return `<div class="transit-row">
-            <span class="label">${icon(iconSvg)} ${escapeHtml(d.headsign)}</span>
-            <span class="time">${d.time}</span>
-          </div>`;
-      })
-      .join("\n      ")
-    : `<div class="transit-row"><span class="label">No departures</span></div>`;
+    ? data.transit.departures.map((d) =>
+        transitRow(
+          d.headsign,
+          d.time,
+          icon(vehicleIcon(data.transit!.vehicleMode), 20),
+        ),
+      )
+    : [transitRow("No departures", "", null)];
 
   const weatherCurrent = data.weather
-    ? `<div class="weather-icon">${smartSymbolIcon(data.weather.current.symbol, 112)}</div>
-        <div class="weather-info">
-          <div class="weather-temp">${data.weather.current.temp}°</div>
-          <div class="weather-wind">${icon(Wind, 16)} ${data.weather.current.wind} m/s</div>
-          <div class="weather-feels">${icon(UserRound, 16)} ${data.weather.current.feelsLike}°</div>
-        </div>`
-    : `<div class="weather-desc">No weather data</div>`;
+    ? h(
+        "div",
+        {
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 20,
+          marginBottom: 24,
+        },
+        [
+          h(
+            "div",
+            { display: "flex", alignItems: "center", justifyContent: "center" },
+            smartSymbolIcon(data.weather.current.symbol, 112),
+          ),
+          h(
+            "div",
+            {
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-start",
+              justifyContent: "center",
+            },
+            [
+              h(
+                "span",
+                { fontSize: 64, fontWeight: 700, lineHeight: 1 },
+                `${data.weather.current.temp}°`,
+              ),
+              h(
+                "div",
+                { display: "flex", alignItems: "center", gap: 4, marginTop: 4 },
+                [
+                  icon(Wind, 16),
+                  h("span", { fontSize: 18 }, `${data.weather.current.wind} m/s`),
+                ],
+              ),
+              h(
+                "div",
+                { display: "flex", alignItems: "center", gap: 4, marginTop: 4 },
+                [
+                  icon(UserRound, 16),
+                  h(
+                    "span",
+                    { fontSize: 18 },
+                    `${data.weather.current.feelsLike}°`,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      )
+    : h("div", { fontSize: 18, marginTop: 4 }, "No weather data");
 
   const forecastItems = data.weather
-    ? data.weather.forecast
-      .map(
-        (f) => `<div class="forecast-item">
-          <div class="forecast-icon">${smartSymbolIcon(f.symbol, 52)}</div>
-          <div class="forecast-info">
-            <div class="forecast-time">${f.hour}</div>
-            <div class="forecast-temp">${f.temp}°</div>
-          </div>
-        </div>`,
+    ? data.weather.forecast.map((f) =>
+        h(
+          "div",
+          {
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+            padding: 8,
+            border: "1px solid #000",
+            boxSizing: "border-box",
+          },
+          [
+            h(
+              "div",
+              { display: "flex", alignItems: "center", justifyContent: "center" },
+              smartSymbolIcon(f.symbol, 52),
+            ),
+            h(
+              "div",
+              {
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                justifyContent: "center",
+              },
+              [
+                h("span", { fontSize: 16 }, f.hour),
+                h("span", { fontSize: 22, fontWeight: 700 }, `${f.temp}°`),
+              ],
+            ),
+          ],
+        ),
       )
-      .join("\n        ")
-    : "";
+    : [];
 
-  const weatherSun = data.weather
-    ? `<div class="weather-sun">
-        <span>${icon(Sunrise, 16)} ${data.weather.sunrise}</span>
-        <span>${icon(Sunset, 16)} ${data.weather.sunset}</span>
-      </div>`
-    : "";
+  const sun = data.weather
+    ? h(
+        "div",
+        {
+          display: "flex",
+          justifyContent: "center",
+          gap: 16,
+          fontSize: 14,
+          marginTop: 20,
+        },
+        [
+          h("div", { display: "flex", alignItems: "center", gap: 4 }, [
+            icon(Sunrise, 16),
+            h("span", undefined, data.weather.sunrise),
+          ]),
+          h("div", { display: "flex", alignItems: "center", gap: 4 }, [
+            icon(Sunset, 16),
+            h("span", undefined, data.weather.sunset),
+          ]),
+        ],
+      )
+    : null;
 
-  const updated = new Date();
+  const updated = data.updated ? new Date(data.updated) : new Date();
   const updatedTime = timeFormatter.format(updated);
 
   const battery =
     typeof data.battery === "number"
-      ? `<span class="battery">${icon(batteryIcon(data.battery), 14)} ${Math.round(data.battery * 100)}%</span>`
-      : "";
+      ? h("span", { display: "flex", alignItems: "center", gap: 4 }, [
+          icon(batteryIcon(data.battery), 14),
+          h("span", undefined, `${Math.round(data.battery * 100)}%`),
+        ])
+      : null;
 
-  return `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    width: 800px;
-    height: 480px;
-    padding: 16px 46px;
-    background: white;
-    color: black;
-    font-family: "Helvetica Neue", Arial, sans-serif;
-    overflow: hidden;
-    font-weight: 500;
-  }
-  .container {
-    display: flex;
-    height: 100%;
-  }
-  .left {
-    width: 380px;
-    padding: 24px;
-    border-right: 1px solid black;
-  }
-  .right {
-    flex: 1;
-    padding: 24px;
-    display: flex;
-    flex-direction: column;
-  }
-  h1 {
-    font-size: 32px;
-    font-weight: 700;
-    margin-bottom: 16px;
-  }
-  h2 {
-    font-size: 24px;
-    font-weight: 700;
-    margin-bottom: 12px;
-  }
-  .transit-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 8px 0;
-    border-bottom: 1px solid black;
-    font-size: 18px;
-  }
-  .transit-row .label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .transit-row .time {
-    font-weight: 700;
-  }
-  .weather-current {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    gap: 20px;
-    margin-bottom: 24px;
-  }
-  .weather-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .weather-info {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-  }
-  .weather-temp {
-    font-size: 64px;
-    font-weight: 700;
-    line-height: 1;
-  }
-  .weather-wind {
-    font-size: 18px;
-    margin-top: 4px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .weather-feels {
-    font-size: 18px;
-    margin-top: 4px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .weather-desc {
-    font-size: 18px;
-    margin-top: 4px;
-  }
-  .forecast {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-  }
-  .forecast-item {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    padding: 8px;
-    border: 1px solid black;
-  }
-  .forecast-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .forecast-info {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-  }
-  .forecast-time {
-    font-size: 16px;
-  }
-  .forecast-temp {
-    font-size: 22px;
-    font-weight: 700;
-  }
-  .weather-sun {
-    display: flex;
-    justify-content: center;
-    gap: 16px;
-    font-size: 14px;
-    margin-top: 20px;
-  }
-  .weather-sun > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .updated {
-    margin-top: auto;
-    align-self: flex-end;
-    font-size: 12px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .updated > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-</style>
-</head>
-<body>
-  <div class="container">
-    <div class="left">
-      ${transitRows}
-    </div>
-    <div class="right">
-      <div class="weather-current">
-        ${weatherCurrent}
-      </div>
-      <div class="forecast">
-        ${forecastItems}
-      </div>
-      ${weatherSun}
-      <div class="updated">${battery}<span>${icon(Clock, 12)} Updated ${updatedTime}</span></div>
-    </div>
-  </div>
-</body>
-</html>`;
+  const updatedRow = h(
+    "div",
+    {
+      marginTop: "auto",
+      alignSelf: "flex-end",
+      fontSize: 12,
+      display: "flex",
+      alignItems: "center",
+      gap: 8,
+    },
+    [
+      ...(battery ? [battery] : []),
+      h("span", { display: "flex", alignItems: "center", gap: 4 }, [
+        icon(Clock, 12),
+        h("span", undefined, `Updated ${updatedTime}`),
+      ]),
+    ],
+  );
+
+  return h(
+    "div",
+    {
+      display: "flex",
+      width: WIDTH,
+      height: HEIGHT,
+      padding: "16px 46px",
+      background: "#fff",
+      color: "#000",
+      fontFamily: "Inter",
+      fontWeight: 500,
+      boxSizing: "border-box",
+      overflow: "hidden",
+    },
+    h(
+      "div",
+      { display: "flex", flex: 1, minWidth: 0 },
+      [
+        h(
+          "div",
+          {
+            display: "flex",
+            flexDirection: "column",
+            width: 380,
+            padding: 24,
+            borderRight: "1px solid #000",
+            boxSizing: "border-box",
+          },
+          transitRows,
+        ),
+        h(
+          "div",
+          {
+            display: "flex",
+            flex: 1,
+            flexDirection: "column",
+            padding: 24,
+            boxSizing: "border-box",
+            minWidth: 0,
+          },
+          [
+            weatherCurrent,
+            h(
+              "div",
+              { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 },
+              forecastItems,
+            ),
+            ...(sun ? [sun] : []),
+            updatedRow,
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+export async function renderSvg(data: FrameData): Promise<string> {
+  return satori(buildFrame(data) as unknown as Parameters<typeof satori>[0], {
+    width: WIDTH,
+    height: HEIGHT,
+    fonts,
+  });
 }

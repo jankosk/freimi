@@ -5,14 +5,15 @@
   "scripts": {
     "start": "bun run src/index.ts",
     "typecheck": "bunx tsc",
-    "postinstall": "bunx playwright install chromium"
+    "test": "bun test"
   },
   "dependencies": {
+    "@resvg/resvg-wasm": "^2.6.2",
     "lucide-static": "1.8.0",
-    "playwright": "1.63.0",
-    "sharp": "0.34.1"
+    "satori": "^0.64.3"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "latest",
+    "@types/react": "^19.3.3"
   }
 }

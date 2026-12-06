@@ -1,12 +1,18 @@
 # freimi server
 
-Bun + Playwright service that renders the dashboard HTML, screenshots it, and
-returns a 1-bit BMP at `/frame`.
+Bun service that renders the dashboard with [Satori](https://github.com/vercel/satori)
+as an SVG and rasterizes it with [resvg](https://github.com/yisibl/resvg-js) into
+the 1-bit BMP served at `/frame`.
+
+Rendering happens in-process: Satori produces the SVG, resvg rasterizes it, and
+the resulting bitmap is converted to the device format.
 
 ## Required environment variables
 
 - `DIGITRANSIT_SUBSCRIPTION_KEY` — HSL Digitransit API key
+- `STOP_ID` — Digitransit stop id, e.g. `HSL:1452602`
 - `PORT` (optional, defaults to `3000`)
+- `RENDER_SCALE` (optional, `1` or `2`; defaults to `2`)
 
 ## Local development
 
@@ -15,13 +21,25 @@ bun install
 bun start --watch
 ```
 
-Go to `http://localhost:3000/frame` (append `?html=true` to get the rendered
-HTML instead of the BMP).
+- `http://localhost:3000/frame` — 1-bit BMP for the device
+- `http://localhost:3000/frame?svg=true` — the rendered SVG
+- `http://localhost:3000/frame?html=true` — the SVG wrapped in HTML
+- Append `&battery=0.73` to preview the battery indicator
+
+## Tests
+
+```sh
+bun test
+bunx tsc
+```
+
+## Fonts
+
+Inter is bundled so rendering is deterministic and does not depend on system
+fonts. Satori embeds the glyphs as paths in the SVG, so resvg does not need to
+load fonts at raster time.
 
 ## Docker
-
-The image is built from `server/Dockerfile` and includes chromium plus its
-runtime dependencies, so it can run the playwright screenshot pipeline as-is.
 
 ### Build
 
@@ -37,5 +55,6 @@ docker buildx build \
 ```sh
 docker run --rm -p 3000:3000 \
   -e DIGITRANSIT_SUBSCRIPTION_KEY=... \
+  -e STOP_ID=HSL:1452602 \
   freimi-server:latest
 ```
