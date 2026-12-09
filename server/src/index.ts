@@ -17,6 +17,9 @@ const server = Bun.serve({
       return new Response("Not found", { status: 404 });
     }
 
+    const startedAt = performance.now();
+    let response: Response;
+
     try {
       const [transit, weather] = await Promise.all([
         fetchDepartures(),
@@ -31,19 +34,13 @@ const server = Bun.serve({
           : undefined;
 
       const data: FrameData = { transit, weather, battery };
+      const svg = await renderSvg(data);
 
-      if (
-        url.searchParams.get("svg") === "true" ||
-        url.searchParams.get("html") === "true"
-      ) {
-        const svg = await renderSvg(data);
-
-        if (url.searchParams.get("svg") === "true") {
-          return new Response(svg, {
-            headers: { "Content-Type": "image/svg+xml" },
-          });
-        }
-
+      if (url.searchParams.get("svg") === "true") {
+        response = new Response(svg, {
+          headers: { "Content-Type": "image/svg+xml" },
+        });
+      } else if (url.searchParams.get("html") === "true") {
         const html = `<!DOCTYPE html>
 <html>
 <head>
@@ -56,22 +53,27 @@ const server = Bun.serve({
 </head>
 <body>${svg}</body>
 </html>`;
-        return new Response(html, {
+        response = new Response(html, {
           headers: { "Content-Type": "text/html" },
         });
+      } else {
+        const bmp = svgToBmp(svg, config.renderScale);
+        Bun.gc(true);
+
+        response = new Response(bmp as BodyInit, {
+          headers: { "Content-Type": "image/bmp" },
+        });
       }
-
-      const svg = await renderSvg(data);
-      const bmp = svgToBmp(svg, config.renderScale);
-      Bun.gc(true);
-
-      return new Response(bmp as BodyInit, {
-        headers: { "Content-Type": "image/bmp" },
-      });
     } catch (err) {
       console.error("Frame render failed:", err);
-      return new Response("Frame render failed", { status: 500 });
+      response = new Response("Frame render failed", { status: 500 });
     }
+
+    console.log(
+      `${req.method} ${url.pathname}${url.search} → ${response.status} (${Math.round(performance.now() - startedAt)}ms)`,
+    );
+
+    return response;
   },
 });
 
