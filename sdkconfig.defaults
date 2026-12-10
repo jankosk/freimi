@@ -13,9 +13,10 @@ CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=4096
 
 # Custom partition table to add a 64KB partition for the previously-displayed frame.
 CONFIG_PARTITION_TABLE_CUSTOM=y
-# ESP-IDF resolves this relative to esp-idf-sys's CMake project dir, which lives at
-# target/xtensa-esp32-espidf/<profile>/build/esp-idf-sys-<hash>/out
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../../../../../partitions.csv"
+# esp-idf-sys copies partitions.csv into its generated CMake project dir (see
+# ESP_IDF_GLOB_* in .cargo/config.toml), so reference it from there. Do not use a
+# relative path with `..`: the number needed depends on Cargo's build-dir layout.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
 # Tell ESP-IDF that the chip has 4MB of flash so the partition table fits.
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y

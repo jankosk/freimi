@@ -13,6 +13,11 @@ build-std = ["std", "panic_abort"]
 MCU = "esp32"
 ESP_IDF_VERSION = "v5.5.3"
 ESP_IDF_TOOLS_INSTALL_DIR = "workspace"
+# Copy partitions.csv into esp-idf-sys's generated CMake project so that
+# sdkconfig.defaults can reference it relative to the project dir. A path with a
+# fixed number of `..` segments breaks when Cargo changes its build-dir layout.
+ESP_IDF_GLOB_PARTITION_BASE = { value = "", relative = true }
+ESP_IDF_GLOB_PARTITION_CSV = "partitions.csv"
 
 # Uncomment this if you have moved the target dir by setting CARGO_TARGET_DIR or similar.
 # Required for now due to embuild limitations.
