@@ -25,6 +25,7 @@ bun start --watch
 - `http://localhost:3000/frame?svg=true` — the rendered SVG
 - `http://localhost:3000/frame?html=true` — the SVG wrapped in HTML
 - Append `&battery=0.73` to preview the battery indicator
+- `POST http://localhost:3000/telemetry` — accepts plain-text log lines, logs them with a timestamp
 
 ## Tests
 

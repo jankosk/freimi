@@ -13,6 +13,20 @@ const server = Bun.serve({
   async fetch(req) {
     const url = new URL(req.url);
 
+    if (url.pathname === "/telemetry") {
+      if (req.method !== "POST") {
+        return new Response("Method not allowed", { status: 405 });
+      }
+      const body = await req.text();
+      const timestamp = new Date().toISOString();
+      for (const line of body.split("\n")) {
+        if (line.trim()) {
+          console.log(`${timestamp} [telemetry] ${line}`);
+        }
+      }
+      return new Response(null, { status: 204 });
+    }
+
     if (url.pathname !== "/frame") {
       return new Response("Not found", { status: 404 });
     }

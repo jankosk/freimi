@@ -108,12 +108,12 @@ just build
 
 ## Flash firmware
 
-The firmware reads `WIFI_SSID`, `WIFI_PASSWORD`, and `FRAME_URL` at compile time.
+The firmware reads `WIFI_SSID`, `WIFI_PASSWORD`, and `SERVER_URL` at compile time.
 Set them before flashing:
 
 ```sh
 WIFI_SSID="your-wifi-name" \
 WIFI_PASSWORD="your-wifi-password" \
-FRAME_URL="http://<server-host>:3000/frame" \
+SERVER_URL="http://<server-host>:3000" \
 just run
 ```
