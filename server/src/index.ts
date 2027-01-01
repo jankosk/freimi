@@ -17,12 +17,9 @@ const server = Bun.serve({
       if (req.method !== "POST") {
         return new Response("Method not allowed", { status: 405 });
       }
-      const body = await req.text();
-      const timestamp = new Date().toISOString();
-      for (const line of body.split("\n")) {
-        if (line.trim()) {
-          console.log(`${timestamp} [telemetry] ${line}`);
-        }
+      const line = (await req.text()).trim().replace(/\s*\r?\n\s*/g, " ");
+      if (line) {
+        console.log(`${new Date().toISOString()} [telemetry] ${line}`);
       }
       return new Response(null, { status: 204 });
     }

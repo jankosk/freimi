@@ -1,3 +1,4 @@
+use core::fmt::Debug;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use embedded_svc::http::client::Client;
@@ -67,79 +68,65 @@ pub struct Telemetry {
     cycle: u32,
     start_ms: u64,
     reset: String,
-    pending: Vec<String>,
+    prev_cycle: u32,
+    prev_stage: Stage,
+    fields: Vec<(&'static str, String)>,
 }
 
 impl Telemetry {
     pub fn new(reset: ResetReason) -> Self {
         let prev_cycle = CYCLE.load(Ordering::Relaxed);
         let prev_stage = Stage::from_code(STAGE.load(Ordering::Relaxed));
-        let cycle = prev_cycle + 1;
-        CYCLE.store(cycle, Ordering::Relaxed);
+        CYCLE.store(prev_cycle + 1, Ordering::Relaxed);
         STAGE.store(Stage::Boot.code(), Ordering::Relaxed);
 
-        let mut telemetry = Self {
-            cycle,
+        Self {
+            cycle: prev_cycle + 1,
             start_ms: now_ms(),
             reset: format!("{reset:?}"),
-            pending: Vec::new(),
-        };
-        telemetry.record(
-            "boot",
-            &format!("reset={} prev_cycle={prev_cycle}", telemetry.reset),
-        );
-        if prev_cycle > 0 && prev_stage != Stage::Done {
-            telemetry.record(
-                "prev_unfinished",
-                &format!("cycle={prev_cycle} stage={}", prev_stage.name()),
-            );
+            prev_cycle,
+            prev_stage,
+            fields: Vec::new(),
         }
-        telemetry
     }
 
     pub fn elapsed_ms(&self) -> u64 {
         now_ms().saturating_sub(self.start_ms)
     }
 
-    pub fn record(&mut self, event: &str, fields: &str) {
-        let line = if fields.is_empty() {
-            format!(
-                "cycle={} t={}ms event={event}",
-                self.cycle,
-                self.elapsed_ms()
-            )
+    pub fn set(&mut self, key: &'static str, value: impl ToString) {
+        let value = value.to_string();
+        if let Some((_, existing)) = self.fields.iter_mut().find(|(k, _)| *k == key) {
+            *existing = value;
         } else {
-            format!(
-                "cycle={} t={}ms event={event} {fields}",
-                self.cycle,
-                self.elapsed_ms()
-            )
-        };
-        println!("[telemetry] {line}");
-        self.pending.push(line);
+            self.fields.push((key, value));
+        }
+    }
+
+    pub fn error(&mut self, step: &str, err: &dyn Debug) {
+        self.set("error", format!("{step}: {err:?}"));
     }
 
     pub fn flush(&mut self, url: &str) {
-        if self.pending.is_empty() {
-            return;
+        let mut line = format!(
+            "cycle={} t={}ms reset={} prev_cycle={} prev_stage={}",
+            self.cycle,
+            self.elapsed_ms(),
+            self.reset,
+            self.prev_cycle,
+            self.prev_stage.name()
+        );
+        for (key, value) in &self.fields {
+            line.push_str(&format!(" {key}={value}"));
         }
-        let lines = core::mem::take(&mut self.pending);
-        let mut body = lines.join("\n");
-        body.push('\n');
-        match post(url, body.as_bytes()) {
-            Ok(status) => self.record(
-                "telemetry_tx",
-                &format!("ok=1 status={status} lines={}", lines.len()),
-            ),
-            Err(err) => {
-                eprintln!("Telemetry POST failed: {err:?}");
-                self.record("telemetry_tx", &format!("ok=0 lines={}", lines.len()));
-            }
+        println!("[telemetry] {line}");
+        if let Err(err) = post(url, line.as_bytes()) {
+            eprintln!("Telemetry POST failed: {err:?}");
         }
     }
 }
 
-fn post(url: &str, body: &[u8]) -> anyhow::Result<u16> {
+fn post(url: &str, body: &[u8]) -> anyhow::Result<()> {
     let config = HttpConfiguration {
         buffer_size: Some(2048),
         timeout: Some(core::time::Duration::from_secs(3)),
@@ -160,5 +147,5 @@ fn post(url: &str, body: &[u8]) -> anyhow::Result<u16> {
     if !(200..300).contains(&status) {
         anyhow::bail!("telemetry POST status {status}");
     }
-    Ok(status)
+    Ok(())
 }

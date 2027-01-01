@@ -50,10 +50,8 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
     let cold_boot = persistence::cold_boot();
     let partial_count = persistence::partial_count();
     println!("Boot: cold={cold_boot} partial_count={partial_count}");
-    t.record(
-        "state",
-        &format!("cold={cold_boot} partial_count={partial_count}"),
-    );
+    t.set("cold", u8::from(cold_boot));
+    t.set("partial_before", partial_count);
 
     let peripherals = Peripherals::take().unwrap();
     let sysloop = EspSystemEventLoop::take()?;
@@ -66,24 +64,18 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
         Ok(battery) => Some(battery),
         Err(err) => {
             eprintln!("Battery init failed: {err:?}");
-            t.record("battery", &format!("ok=0 phase=init err={err:?}"));
+            t.error("battery_init", &err);
             None
         }
     };
     let battery_before = match battery.as_mut().map(|b| b.read()) {
         Some(Ok(reading)) => {
-            t.record(
-                "battery",
-                &format!(
-                    "phase=before adc_mv={} vbat_mv={} level={:.2}",
-                    reading.adc_mv, reading.battery_mv, reading.level
-                ),
-            );
+            t.set("vbat_before", reading.battery_mv);
             Some(reading)
         }
         Some(Err(err)) => {
             eprintln!("Battery read failed: {err:?}");
-            t.record("battery", &format!("ok=0 phase=before err={err:?}"));
+            t.error("battery_before", &err);
             None
         }
         None => None,
@@ -111,7 +103,7 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
     let wifi = match wifi_result {
         Ok(wifi) => wifi,
         Err(err) => {
-            t.record("error", &format!("step=wifi err={err:?}"));
+            t.error("wifi", &err);
             return Err(err);
         }
     };
@@ -121,14 +113,10 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
         .get_ap_info()
         .ok()
         .map(|info| info.signal_strength);
-    t.record(
-        "wifi",
-        &format!(
-            "up=1 rssi={} ms={}",
-            rssi.map_or("-".to_string(), |rssi| rssi.to_string()),
-            t.elapsed_ms()
-        ),
-    );
+    if let Some(rssi) = rssi {
+        t.set("rssi", rssi);
+    }
+    t.set("wifi_ms", t.elapsed_ms());
 
     let telemetry_url = format!("{base_url}/telemetry");
 
@@ -137,7 +125,7 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
             match $expr {
                 Ok(value) => value,
                 Err(err) => {
-                    t.record("error", &format!("step={} err={err:?}", $label));
+                    t.error($label, &err);
                     t.flush(&telemetry_url);
                     return Err(err.into());
                 }
@@ -189,7 +177,7 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
         let bmp = match Bmp::<BinaryColor>::from_slice(&bmp_data) {
             Ok(bmp) => bmp,
             Err(err) => {
-                t.record("error", &format!("step=bmp err={err:?}"));
+                t.error("bmp", &err);
                 t.flush(&telemetry_url);
                 anyhow::bail!("invalid BMP: {err:?}");
             }
@@ -211,10 +199,8 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
             "render_full",
             display::render_full(&mut epd, &mut spi, &mut delay, new_buf)
         );
-        t.record(
-            "refresh",
-            &format!("kind=full ms={}", t.elapsed_ms() - started),
-        );
+        t.set("refresh", "full");
+        t.set("refresh_ms", t.elapsed_ms() - started);
         t_try!(
             "write_prev_frame",
             persistence::write_prev_frame(&mut prev_part, new_buf)
@@ -229,7 +215,7 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
         match frame_diff::bbox(&prev_buf, new_buf) {
             None => {
                 println!("No change; skipping refresh");
-                t.record("refresh", "kind=skipped");
+                t.set("refresh", "skipped");
                 partial_count
             }
             Some(bbox) => {
@@ -250,17 +236,12 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
                         &bbox,
                     )
                 );
-                t.record(
-                    "refresh",
-                    &format!(
-                        "kind=partial x={} y={} w={} h={} ms={}",
-                        bbox.x,
-                        bbox.y,
-                        bbox.width,
-                        bbox.height,
-                        t.elapsed_ms() - started
-                    ),
+                t.set("refresh", "partial");
+                t.set(
+                    "bbox",
+                    format!("{}x{}+{}+{}", bbox.width, bbox.height, bbox.x, bbox.y),
                 );
+                t.set("refresh_ms", t.elapsed_ms() - started);
                 t_try!(
                     "write_prev_frame",
                     persistence::write_prev_frame(&mut prev_part, new_buf)
@@ -273,34 +254,16 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
     persistence::set_partial_count(next_count);
     println!("Next partial_count = {next_count}");
 
-    let battery_after = match battery.as_mut().map(|b| b.read()) {
-        Some(Ok(reading)) => {
-            t.record(
-                "battery",
-                &format!(
-                    "phase=after adc_mv={} vbat_mv={} level={:.2}",
-                    reading.adc_mv, reading.battery_mv, reading.level
-                ),
-            );
-            Some(reading)
-        }
+    match battery.as_mut().map(|b| b.read()) {
+        Some(Ok(reading)) => t.set("vbat_after", reading.battery_mv),
         Some(Err(err)) => {
             eprintln!("Battery read failed: {err:?}");
-            t.record("battery", &format!("ok=0 phase=after err={err:?}"));
-            None
+            t.error("battery_after", &err);
         }
-        None => None,
-    };
+        None => {}
+    }
 
-    t.record(
-        "sleep",
-        &format!(
-            "ms={} vbat_before={} vbat_after={} partial_next={next_count}",
-            t.elapsed_ms(),
-            battery_before.map_or(-1, |reading| reading.battery_mv as i64),
-            battery_after.map_or(-1, |reading| reading.battery_mv as i64),
-        ),
-    );
+    t.set("partial_next", next_count);
     t.flush(&telemetry_url);
     telemetry::set_stage(telemetry::Stage::Done);
 
@@ -328,14 +291,9 @@ fn fetch_frame(t: &mut telemetry::Telemetry, request_url: &str) -> anyhow::Resul
         bmp_data.extend_from_slice(&buf[..n]);
     }
     println!("Fetched {} bytes", bmp_data.len());
-    t.record(
-        "frame",
-        &format!(
-            "status={status} bytes={} ms={}",
-            bmp_data.len(),
-            t.elapsed_ms() - started
-        ),
-    );
+    t.set("frame_status", status);
+    t.set("frame_bytes", bmp_data.len());
+    t.set("frame_ms", t.elapsed_ms() - started);
     if status != 200 {
         anyhow::bail!("frame fetch status {status}");
     }

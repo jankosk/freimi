@@ -18,7 +18,6 @@ type BatteryChannel =
 
 #[derive(Clone, Copy)]
 pub struct Reading {
-    pub adc_mv: u32,
     pub battery_mv: u32,
     pub level: f32,
 }
@@ -56,10 +55,6 @@ impl Battery {
         } else {
             (battery_mv - BATTERY_EMPTY_MV) as f32 / (BATTERY_FULL_MV - BATTERY_EMPTY_MV) as f32
         };
-        Ok(Reading {
-            adc_mv,
-            battery_mv,
-            level,
-        })
+        Ok(Reading { battery_mv, level })
     }
 }
