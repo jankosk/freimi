@@ -1,11 +1,9 @@
 import { Resvg, initWasm, type ResvgRenderOptions } from "@resvg/resvg-wasm";
 import { readFileSync } from "node:fs";
-import { BMP_FILE_SIZE } from "./frame-types";
+import { BMP_FILE_SIZE, FRAME_HEIGHT, FRAME_WIDTH } from "./types";
 
-const WIDTH = 800;
-const HEIGHT = 480;
-const ROW_BYTES = WIDTH / 8; // 100 bytes per row
-const PIXEL_DATA_SIZE = ROW_BYTES * HEIGHT; // 48000
+const ROW_BYTES = FRAME_WIDTH / 8; // 100 bytes per row
+const PIXEL_DATA_SIZE = ROW_BYTES * FRAME_HEIGHT; // 48000
 const HEADER_SIZE = 14 + 40 + 8; // file header + DIB header + color table
 
 let wasmReady = false;
@@ -33,8 +31,8 @@ export function rgbaToBmp(
     throw new Error(`Unsupported scale: ${scale}`);
   }
 
-  const expectedWidth = WIDTH * scale;
-  const expectedHeight = HEIGHT * scale;
+  const expectedWidth = FRAME_WIDTH * scale;
+  const expectedHeight = FRAME_HEIGHT * scale;
   if (width !== expectedWidth) {
     throw new Error(
       `Unexpected image width: ${width} (expected ${expectedWidth})`,
@@ -57,8 +55,8 @@ export function rgbaToBmp(
 
   // BITMAPINFOHEADER (40 bytes)
   bmp.writeUInt32LE(40, 14); // DIB header size
-  bmp.writeInt32LE(WIDTH, 18);
-  bmp.writeInt32LE(HEIGHT, 22); // positive = bottom-up row order
+  bmp.writeInt32LE(FRAME_WIDTH, 18);
+  bmp.writeInt32LE(FRAME_HEIGHT, 22); // positive = bottom-up row order
   bmp.writeUInt16LE(1, 26); // color planes
   bmp.writeUInt16LE(1, 28); // bits per pixel
   bmp.writeUInt32LE(0, 30); // compression (none)
@@ -76,11 +74,11 @@ export function rgbaToBmp(
   const threshold = 128_000 * samples; // 0.299/0.587/0.114 scaled by 1000
 
   // Pixel Data (bottom-to-top row order)
-  for (let y = 0; y < HEIGHT; y++) {
-    const srcY = (HEIGHT - 1 - y) * scale;
+  for (let y = 0; y < FRAME_HEIGHT; y++) {
+    const srcY = (FRAME_HEIGHT - 1 - y) * scale;
     const bmpRowOffset = HEADER_SIZE + y * ROW_BYTES;
 
-    for (let x = 0; x < WIDTH; x++) {
+    for (let x = 0; x < FRAME_WIDTH; x++) {
       let r = 0;
       let g = 0;
       let b = 0;
@@ -118,7 +116,7 @@ export function svgToBmp(svg: string, scale = 1): Buffer {
     font: { loadSystemFonts: false },
   };
   if (scale === 2) {
-    options.fitTo = { mode: "width", value: WIDTH * 2 };
+    options.fitTo = { mode: "width", value: FRAME_WIDTH * 2 };
   }
 
   const resvg = new Resvg(svg, options);

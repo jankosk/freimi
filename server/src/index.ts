@@ -1,9 +1,30 @@
 import { config } from "./config";
-import type { FrameData } from "./frame-types";
+import { FRAME_HEIGHT, FRAME_WIDTH, type FrameData } from "./types";
 import { initRasterizer, svgToBmp } from "./raster";
 import { renderSvg } from "./render";
 import { fetchDepartures } from "./transit";
 import { fetchWeather } from "./weather";
+
+function parseBattery(value: string | null): number | undefined {
+  if (value === null) return undefined;
+  const level = Number(value);
+  return level >= 0 && level <= 1 ? level : undefined;
+}
+
+function htmlPage(svg: string): string {
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>freimi frame</title>
+<style>
+  html, body { margin: 0; background: white; }
+  svg { display: block; width: ${FRAME_WIDTH}px; height: ${FRAME_HEIGHT}px; }
+</style>
+</head>
+<body>${svg}</body>
+</html>`;
+}
 
 await initRasterizer();
 console.log("Renderer ready");
@@ -37,14 +58,11 @@ const server = Bun.serve({
         fetchWeather(),
       ]);
 
-      const batteryParam = url.searchParams.get("battery");
-      const batteryNum = batteryParam !== null ? Number(batteryParam) : NaN;
-      const battery =
-        Number.isFinite(batteryNum) && batteryNum >= 0 && batteryNum <= 1
-          ? batteryNum
-          : undefined;
-
-      const data: FrameData = { transit, weather, battery };
+      const data: FrameData = {
+        transit,
+        weather,
+        battery: parseBattery(url.searchParams.get("battery")),
+      };
       const svg = await renderSvg(data);
 
       if (url.searchParams.get("svg") === "true") {
@@ -52,19 +70,7 @@ const server = Bun.serve({
           headers: { "Content-Type": "image/svg+xml" },
         });
       } else if (url.searchParams.get("html") === "true") {
-        const html = `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>freimi frame</title>
-<style>
-  html, body { margin: 0; background: white; }
-  svg { display: block; width: 800px; height: 480px; }
-</style>
-</head>
-<body>${svg}</body>
-</html>`;
-        response = new Response(html, {
+        response = new Response(htmlPage(svg), {
           headers: { "Content-Type": "text/html" },
         });
       } else {

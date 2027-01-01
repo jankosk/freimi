@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BMP_FILE_SIZE } from "../src/frame-types";
+import { BMP_FILE_SIZE } from "../src/types";
 import { rgbaToBmp } from "../src/raster";
 
 const WIDTH = 800;

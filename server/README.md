@@ -1,8 +1,9 @@
 # freimi server
 
 Bun service that renders the dashboard with [Satori](https://github.com/vercel/satori)
-as an SVG and rasterizes it with [resvg](https://github.com/yisibl/resvg-js) into
-the 1-bit BMP served at `/frame`.
+as an SVG and rasterizes it with
+[resvg-wasm](https://www.npmjs.com/package/@resvg/resvg-wasm) into the 1-bit BMP
+served at `/frame`.
 
 Rendering happens in-process: Satori produces the SVG, resvg rasterizes it, and
 the resulting bitmap is converted to the device format.

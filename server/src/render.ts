@@ -16,32 +16,28 @@ import {
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import satori from "satori";
-import type { FrameData } from "./frame-types";
+import { FRAME_HEIGHT, FRAME_WIDTH, type FrameData } from "./types";
 import type { VehicleMode } from "./transit";
 import { timeFormatter } from "./utils";
 
-const WIDTH = 800;
-const HEIGHT = 480;
-
 type Style = Record<string, string | number>;
+type Child = VNode | string;
 
 interface VNode {
   type: string;
   props: {
     style?: Style;
-    children?: VNode | VNode[] | string | (VNode | string)[];
+    children?: Child | Child[];
     src?: string;
     width?: number;
     height?: number;
   };
 }
 
-type IconNode = VNode;
-
 function h(
   type: string,
   style: Style | undefined,
-  children?: VNode | VNode[] | string | (VNode | string)[],
+  children?: Child | Child[],
 ): VNode {
   return { type, props: { style, children } };
 }
@@ -81,14 +77,14 @@ function dataUri(svg: string): string {
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 }
 
-function icon(svg: string, size: number): IconNode {
+function icon(svg: string, size: number): VNode {
   return {
     type: "img",
     props: { src: dataUri(iconSvg(svg, size)), width: size, height: size },
   };
 }
 
-function smartSymbolIcon(code: number, size: number): IconNode {
+function smartSymbolIcon(code: number, size: number): VNode {
   const key = `${code}:${size}`;
   let uri = symbolCache.get(key);
   if (uri === undefined) {
@@ -102,6 +98,19 @@ function smartSymbolIcon(code: number, size: number): IconNode {
     symbolCache.set(key, uri);
   }
   return { type: "img", props: { src: uri, width: size, height: size } };
+}
+
+function iconLabel(
+  svg: string,
+  size: number,
+  text: string,
+  style?: Style,
+): VNode {
+  return h(
+    "div",
+    { display: "flex", alignItems: "center", gap: 4, ...style },
+    [icon(svg, size), h("span", undefined, text)],
+  );
 }
 
 const fontDir = join(import.meta.dir, "..", "assets", "fonts");
@@ -129,9 +138,9 @@ const fonts = [
 function transitRow(
   headsign: string,
   time: string,
-  iconNode: IconNode | null,
+  iconNode: VNode | null,
 ): VNode {
-  const labelChildren: (VNode | string)[] = [];
+  const labelChildren: Child[] = [];
   if (iconNode) labelChildren.push(iconNode);
   labelChildren.push(
     h(
@@ -214,25 +223,17 @@ function buildFrame(data: FrameData): VNode {
                 { fontSize: 64, fontWeight: 700, lineHeight: 1 },
                 `${data.weather.current.temp}°`,
               ),
-              h(
-                "div",
-                { display: "flex", alignItems: "center", gap: 4, marginTop: 4 },
-                [
-                  icon(Wind, 16),
-                  h("span", { fontSize: 18 }, `${data.weather.current.wind} m/s`),
-                ],
+              iconLabel(
+                Wind,
+                16,
+                `${data.weather.current.wind} m/s`,
+                { fontSize: 18, marginTop: 4 },
               ),
-              h(
-                "div",
-                { display: "flex", alignItems: "center", gap: 4, marginTop: 4 },
-                [
-                  icon(UserRound, 16),
-                  h(
-                    "span",
-                    { fontSize: 18 },
-                    `${data.weather.current.feelsLike}°`,
-                  ),
-                ],
+              iconLabel(
+                UserRound,
+                16,
+                `${data.weather.current.feelsLike}°`,
+                { fontSize: 18, marginTop: 4 },
               ),
             ],
           ),
@@ -289,14 +290,8 @@ function buildFrame(data: FrameData): VNode {
           marginTop: 20,
         },
         [
-          h("div", { display: "flex", alignItems: "center", gap: 4 }, [
-            icon(Sunrise, 16),
-            h("span", undefined, data.weather.sunrise),
-          ]),
-          h("div", { display: "flex", alignItems: "center", gap: 4 }, [
-            icon(Sunset, 16),
-            h("span", undefined, data.weather.sunset),
-          ]),
+          iconLabel(Sunrise, 16, data.weather.sunrise),
+          iconLabel(Sunset, 16, data.weather.sunset),
         ],
       )
     : null;
@@ -306,10 +301,11 @@ function buildFrame(data: FrameData): VNode {
 
   const battery =
     typeof data.battery === "number"
-      ? h("span", { display: "flex", alignItems: "center", gap: 4 }, [
-          icon(batteryIcon(data.battery), 14),
-          h("span", undefined, `${Math.round(data.battery * 100)}%`),
-        ])
+      ? iconLabel(
+          batteryIcon(data.battery),
+          14,
+          `${Math.round(data.battery * 100)}%`,
+        )
       : null;
 
   const updatedRow = h(
@@ -324,10 +320,7 @@ function buildFrame(data: FrameData): VNode {
     },
     [
       ...(battery ? [battery] : []),
-      h("span", { display: "flex", alignItems: "center", gap: 4 }, [
-        icon(Clock, 12),
-        h("span", undefined, `Updated ${updatedTime}`),
-      ]),
+      iconLabel(Clock, 12, `Updated ${updatedTime}`),
     ],
   );
 
@@ -335,8 +328,8 @@ function buildFrame(data: FrameData): VNode {
     "div",
     {
       display: "flex",
-      width: WIDTH,
-      height: HEIGHT,
+      width: FRAME_WIDTH,
+      height: FRAME_HEIGHT,
       padding: "16px 46px",
       background: "#fff",
       color: "#000",
@@ -389,8 +382,8 @@ function buildFrame(data: FrameData): VNode {
 
 export async function renderSvg(data: FrameData): Promise<string> {
   return satori(buildFrame(data) as unknown as Parameters<typeof satori>[0], {
-    width: WIDTH,
-    height: HEIGHT,
+    width: FRAME_WIDTH,
+    height: FRAME_HEIGHT,
     fonts,
   });
 }

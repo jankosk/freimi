@@ -1,9 +1,11 @@
 import { dayFormatter, hourFormatter, timeFormatter } from "./utils";
 
 const API_URL = "https://opendata.fmi.fi/timeseries";
-const [LAT, LON] = ["60.16952", "24.93545"]; // Helsinki
+const LAT = "60.16952"; // Helsinki
+const LON = "24.93545";
 const PARAMS = "time,temperature,feelslike,smartsymbol,windSpeedMS,sunrise,sunset";
 const FORECAST_INDEXES = [2, 4, 6, 8]; // every 2h, 8h ahead
+const MAX_FORECAST_OFFSET = Math.max(...FORECAST_INDEXES);
 
 export interface WeatherSlot {
   hour: string; // "HH" in Helsinki time
@@ -35,6 +37,10 @@ function parseUtcTime(s: string): Date {
   return new Date(iso);
 }
 
+function fmiTimestamp(date: Date): string {
+  return date.toISOString().replace(/\.\d+Z$/, "Z");
+}
+
 function toSlot(row: FmiRow): WeatherSlot {
   return {
     hour: hourFormatter.format(parseUtcTime(row.time)),
@@ -47,8 +53,8 @@ function toSlot(row: FmiRow): WeatherSlot {
 
 export async function fetchWeather(): Promise<Weather> {
   const now = new Date();
-  const starttime = new Date(now.getTime() - 2 * 3600 * 1000).toISOString().replace(/\.\d+Z$/, "Z");
-  const endtime = new Date(now.getTime() + 16 * 3600 * 1000).toISOString().replace(/\.\d+Z$/, "Z");
+  const starttime = fmiTimestamp(new Date(now.getTime() - 2 * 3600 * 1000));
+  const endtime = fmiTimestamp(new Date(now.getTime() + 16 * 3600 * 1000));
   const params = new URLSearchParams({
     latlon: `${LAT},${LON}`,
     param: PARAMS,
@@ -81,7 +87,7 @@ export async function fetchWeather(): Promise<Weather> {
     }
   }
 
-  if (rows.length <= currentIndex + Math.max(...FORECAST_INDEXES)) {
+  if (rows.length <= currentIndex + MAX_FORECAST_OFFSET) {
     throw new Error("FMI: not enough forecast rows");
   }
 

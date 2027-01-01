@@ -6,17 +6,11 @@ const STOP_ID = config.stopId;
 
 const QUERY = `{
   stop(id: "${STOP_ID}") {
-    name
     vehicleMode
     stoptimesWithoutPatterns(numberOfDepartures: 9) {
-      scheduledArrival
-      realtimeArrival
-      arrivalDelay
       scheduledDeparture
       realtimeDeparture
-      departureDelay
       realtime
-      realtimeState
       serviceDay
       headsign
     }
@@ -32,11 +26,9 @@ export type VehicleMode =
 export interface Departure {
   headsign: string;
   time: string; // "HH:MM"
-  realtime: boolean;
 }
 
 export interface StopDepartures {
-  stopName: string;
   vehicleMode: VehicleMode;
   departures: Departure[];
 }
@@ -52,7 +44,6 @@ interface GraphqlStoptime {
 interface GraphqlResponse {
   data?: {
     stop?: {
-      name: string;
       vehicleMode: VehicleMode;
       stoptimesWithoutPatterns: GraphqlStoptime[];
     };
@@ -94,12 +85,10 @@ export async function fetchDepartures(): Promise<StopDepartures> {
     return {
       headsign: s.headsign,
       time: timeFormatter.format(date),
-      realtime: s.realtime,
     };
   });
 
   return {
-    stopName: stop.name,
     vehicleMode: stop.vehicleMode,
     departures,
   };

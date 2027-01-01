@@ -1,15 +1,13 @@
-import type { FrameData } from "../src/frame-types";
+import type { FrameData } from "../src/types";
 
 export const fullFrameData: FrameData = {
   updated: "2026-12-06T10:00:00.000Z",
   battery: 0.73,
   transit: {
-    stopName: "Käpylä",
     vehicleMode: "BUS",
     departures: Array.from({ length: 9 }, (_, i) => ({
       headsign: i === 0 ? "Käpylän asema" : `Rautatientori ${i}`,
       time: `12:${String(10 + i).padStart(2, "0")}`,
-      realtime: i % 2 === 0,
     })),
   },
   weather: {
@@ -38,7 +36,6 @@ export const longHeadsignData: FrameData = {
         headsign:
           "Tämä on erittäin pitkä määränpää joka ei mahdu vasempaan sarakkeeseen",
         time: "12:34",
-        realtime: true,
       },
     ],
   },
