@@ -18,7 +18,7 @@ import { join } from "node:path";
 import satori from "satori";
 import type { FrameData } from "./frame-types";
 import type { VehicleMode } from "./transit";
-import { formatDayMonth, timeFormatter } from "./utils";
+import { timeFormatter } from "./utils";
 
 const WIDTH = 800;
 const HEIGHT = 480;
@@ -302,7 +302,6 @@ function buildFrame(data: FrameData): VNode {
     : null;
 
   const updated = data.updated ? new Date(data.updated) : new Date();
-  const updatedDate = formatDayMonth(updated);
   const updatedTime = timeFormatter.format(updated);
 
   const battery =
@@ -327,7 +326,7 @@ function buildFrame(data: FrameData): VNode {
       ...(battery ? [battery] : []),
       h("span", { display: "flex", alignItems: "center", gap: 4 }, [
         icon(Clock, 12),
-        h("span", undefined, `Updated ${updatedDate} ${updatedTime}`),
+        h("span", undefined, `Updated ${updatedTime}`),
       ]),
     ],
   );
