@@ -63,10 +63,6 @@ fn now_ms() -> u64 {
     unsafe { esp_idf_sys::esp_timer_get_time() as u64 / 1000 }
 }
 
-pub fn endpoint(server_url: &str) -> String {
-    format!("{}/telemetry", server_url.trim_end_matches('/'))
-}
-
 pub struct Telemetry {
     cycle: u32,
     start_ms: u64,
@@ -99,14 +95,6 @@ impl Telemetry {
             );
         }
         telemetry
-    }
-
-    pub fn cycle(&self) -> u32 {
-        self.cycle
-    }
-
-    pub fn reset_reason(&self) -> &str {
-        &self.reset
     }
 
     pub fn elapsed_ms(&self) -> u64 {

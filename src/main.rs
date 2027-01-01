@@ -50,6 +50,10 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
     let cold_boot = persistence::cold_boot();
     let partial_count = persistence::partial_count();
     println!("Boot: cold={cold_boot} partial_count={partial_count}");
+    t.record(
+        "state",
+        &format!("cold={cold_boot} partial_count={partial_count}"),
+    );
 
     let peripherals = Peripherals::take().unwrap();
     let sysloop = EspSystemEventLoop::take()?;
@@ -126,7 +130,7 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
         ),
     );
 
-    let telemetry_url = telemetry::endpoint(base_url);
+    let telemetry_url = format!("{base_url}/telemetry");
 
     macro_rules! t_try {
         ($label:literal, $expr:expr) => {
@@ -142,19 +146,10 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
     }
 
     // 3. Fetch BMP over HTTP
-    let mut request_url = format!(
-        "{base_url}/frame?cycle={}&rst={}&pc={}&vbat={}",
-        t.cycle(),
-        t.reset_reason(),
-        partial_count,
-        battery_before.map_or(-1, |reading| reading.battery_mv as i64),
-    );
-    if let Some(reading) = battery_before {
-        request_url.push_str(&format!("&battery={:.2}", reading.level));
-    }
-    if let Some(rssi) = rssi {
-        request_url.push_str(&format!("&rssi={rssi}"));
-    }
+    let request_url = match battery_before {
+        Some(reading) => format!("{base_url}/frame?battery={:.2}", reading.level),
+        None => format!("{base_url}/frame"),
+    };
     telemetry::set_stage(telemetry::Stage::Frame);
     let bmp_data = t_try!("fetch", fetch_frame(t, &request_url));
 
