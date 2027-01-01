@@ -68,7 +68,6 @@ pub struct Telemetry {
     cycle: u32,
     start_ms: u64,
     reset: String,
-    prev_cycle: u32,
     prev_stage: Stage,
     fields: Vec<(&'static str, String)>,
 }
@@ -84,7 +83,6 @@ impl Telemetry {
             cycle: prev_cycle + 1,
             start_ms: now_ms(),
             reset: format!("{reset:?}"),
-            prev_cycle,
             prev_stage,
             fields: Vec::new(),
         }
@@ -109,11 +107,10 @@ impl Telemetry {
 
     pub fn flush(&mut self, url: &str) {
         let mut line = format!(
-            "cycle={} t={}ms reset={} prev_cycle={} prev_stage={}",
+            "cycle={} t={}ms reset={} prev_stage={}",
             self.cycle,
             self.elapsed_ms(),
             self.reset,
-            self.prev_cycle,
             self.prev_stage.name()
         );
         for (key, value) in &self.fields {

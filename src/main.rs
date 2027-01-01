@@ -50,8 +50,6 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
     let cold_boot = persistence::cold_boot();
     let partial_count = persistence::partial_count();
     println!("Boot: cold={cold_boot} partial_count={partial_count}");
-    t.set("cold", u8::from(cold_boot));
-    t.set("partial_before", partial_count);
 
     let peripherals = Peripherals::take().unwrap();
     let sysloop = EspSystemEventLoop::take()?;
@@ -237,10 +235,6 @@ fn run(t: &mut telemetry::Telemetry) -> anyhow::Result<()> {
                     )
                 );
                 t.set("refresh", "partial");
-                t.set(
-                    "bbox",
-                    format!("{}x{}+{}+{}", bbox.width, bbox.height, bbox.x, bbox.y),
-                );
                 t.set("refresh_ms", t.elapsed_ms() - started);
                 t_try!(
                     "write_prev_frame",
@@ -291,7 +285,6 @@ fn fetch_frame(t: &mut telemetry::Telemetry, request_url: &str) -> anyhow::Resul
         bmp_data.extend_from_slice(&buf[..n]);
     }
     println!("Fetched {} bytes", bmp_data.len());
-    t.set("frame_status", status);
     t.set("frame_bytes", bmp_data.len());
     t.set("frame_ms", t.elapsed_ms() - started);
     if status != 200 {
